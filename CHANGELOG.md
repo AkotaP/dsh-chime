@@ -8,6 +8,18 @@ No version has been released yet, so the entries below carry no release dates, a
 
 ## [0.7.0-playground.1.0] — not released
 
+### Fixed
+
+- Windows notification activation now identifies the Desktop window by process, verifies actual foreground activation, and restores tray-hidden windows through the desktop shell.
+- Concurrent clicks share one helper. Foreground retries are bounded; a visible background window can use one minimize/restore fallback without simulated Alt or input-thread attachment.
+- Activation failures retain structured diagnostics, and Chinese/English settings hints describe the supported recovery behavior.
+
+### Changed
+
+- The PowerShell helper is a separate source and distribution asset, with build, standalone-loading and package-content checks.
+- Includes the window-activation fixes from main 0.6.1 while retaining the optional XP component.
+- Replaces the earlier playground patch-counter convention: for main `M.m.p`, the playground version is `M.(m+1).p-playground.n`. The patch segment follows main; `n` independently counts playground iterations. The main package and bundled XP component keep identical versions.
+
 ### Added
 
 - Optional, default-disabled experience-orb component with its own client lifecycle, local audio routes, configuration page and storage. Any new tool result in the current session starts a uniformly sampled burst; duration bounds and orb frequency are configurable. Repeated triggers merge without multiplying playback loops; history and reconnect baselines never replay sounds.
