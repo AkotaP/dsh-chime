@@ -13,6 +13,7 @@ No version has been released yet, so the entries below carry no release dates, a
 - Windows notification activation now identifies the Desktop window by process, verifies actual foreground activation, and restores tray-hidden windows through the desktop shell.
 - Concurrent clicks share one helper. Foreground retries are bounded; a visible background window can use one minimize/restore fallback without simulated Alt or input-thread attachment.
 - Activation failures retain structured diagnostics, and Chinese/English settings hints describe the supported recovery behavior.
+- 适配 DSH 0.2.3：客户端与 XP 组件的 `inject` 增加 `'uiSession.sessionStatus'`。该名字自 0.2.3 起是需要注入的独立子服务，未注入时读取会抛错，检测轮整轮被跳过——音效与通知都不会触发，且不报错。
 
 ### Changed
 
