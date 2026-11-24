@@ -20,6 +20,8 @@ No version has been released yet, so the entries below carry no release dates, a
 - The PowerShell helper is a separate source and distribution asset, with build, standalone-loading and package-content checks.
 - Includes the window-activation fixes from main 0.6.1 while retaining the optional XP component.
 - Replaces the earlier playground patch-counter convention: for main `M.m.p`, the playground version is `M.(m+1).p-playground.n`. The patch segment follows main; `n` independently counts playground iterations. The main package and bundled XP component keep identical versions.
+- 完成与失败改用宿主的阅读记录判定：`completionUnread` 说这一轮还没被看过、`completionFailed` 说它是失败结束、`readingReady` 说基线是否就绪。据此，别的会话**已经读过的完成不再补响**，失败回合发 `interrupted`（失败音）而不是 `completed`，同一回合已由错误沿响过时也不再补一声。基线未就绪（旧宿主、LiveShare 只读视图）时全部退回原有的本地判定，行为不变。
+- 点掉一条完成类通知会调用 `sessionStatus.mark(id, false)` 把那一轮标为已读：桌面外壳没真把窗口拉到前台时，宿主的自动确认不会发生，徽标不该一直挂着。审批与提问通知不改阅读状态。
 
 ### Added
 
