@@ -6,6 +6,16 @@ No version has been released yet, so the entries below carry no release dates, a
 
 ## [Unreleased]
 
+### Fixed
+
+- Windows: clicking a notification could not raise a visible but unfocused window while the foreground lock was held. The minimize/restore cycle now runs as the first fallback for a visible window (with the lock held it is the only call the system accepts), and it waits until the window is really minimized before restoring, then retries the ordinary foreground API. Previously it ran only after a wasted `dsh://open` wait, restored before minimizing had taken effect, and never retried, so the helper always ended in `foreground-denied`.
+- Windows: a tray-hidden window that had just been shown was minimized and restored once more, which pushed the already opened window to the bottom of the z-order and looked like a focus loss. The hidden state now only retries the ordinary foreground API and never minimizes.
+
+### Changed
+
+- The activation diagnostics log gained `restoreOutcome` (whether the window really minimized) and `foreground` (the process that held the foreground), keeps only the latest 100 lines, and records a `helper` version; the structured result accepts up to 6 foreground attempts.
+- The first foreground check for a visible window waits 200ms instead of 80ms, so machines that can activate directly are no longer misjudged as needing the fallback.
+
 ## [0.7.0] — not released
 
 ### Fixed

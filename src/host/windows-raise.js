@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 
-// Loaded lazily: non-Windows hosts and unrelated asset handlers do not read the helper.
+// Loaded lazily once: non-Windows hosts and unrelated asset handlers never read the helper.
+// 脚本内容在宿主进程内缓存；改了 `windows-raise.ps1` 需要让宿主重载插件（HMR 重组）才生效。
 let script;
 
 /** Only a validated internal PID is interpolated; the script is a separate package asset. */

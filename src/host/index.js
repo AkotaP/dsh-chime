@@ -317,7 +317,7 @@ function parseActivationResult(output) {
     const reasons = ['activated', 'already-foreground', 'foreground-denied', 'hidden',
       'not-found', 'restore-pending', 'interrupted', 'ambiguous', 'protocol-error', 'helper-error'];
     if (!result || typeof result.activated !== 'boolean' || !reasons.includes(result.reason)
-      || !Number.isInteger(result.attempts) || result.attempts < 0 || result.attempts > 4
+      || !Number.isInteger(result.attempts) || result.attempts < 0 || result.attempts > 6
       || !['normal', 'minimized', 'hidden', 'unknown'].includes(result.initialState)
       || typeof result.protocolRequested !== 'boolean'
       || (result.restoreCycle !== undefined && typeof result.restoreCycle !== 'boolean')
