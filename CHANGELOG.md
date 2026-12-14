@@ -6,6 +6,8 @@ No version has been released yet, so the entries below carry no release dates, a
 
 ## [Unreleased]
 
+## [0.7.1-playground.1.0] — not released
+
 ### Fixed
 
 - Windows 前台锁生效时（焦点还在别的应用）点击通知拉不起窗口：最小化-恢复现在是正常可见窗口的第一步降级，
@@ -16,8 +18,9 @@ No version has been released yet, so the entries below carry no release dates, a
 
 ### Changed
 
-- 唤起诊断日志新增 `restoreOutcome`（是否真的最小化）与失败时的 `foreground`（挡住前台的进程名）；
-  结构化结果里的前台 API 尝试上限从 4 提到 6。
+- 唤起诊断日志新增 `restoreOutcome`（是否真的最小化）与失败时的 `foreground`（挡住前台的进程名），
+  并且只保留最近 100 条、带上 `helper` 版本号；结构化结果里的前台 API 尝试上限从 4 提到 6。
+- 正常可见窗口的首次前台核对等待从 80ms 放宽到 200ms：本来能直接激活的机器不再被误判成需要降级。
 
 ## [0.7.0-playground.1.0] — not released
 ### Fixed
