@@ -6,6 +6,8 @@ No version has been released yet, so the entries below carry no release dates, a
 
 ## [Unreleased]
 
+## [0.7.1] — not released
+
 ### Fixed
 
 - Windows: clicking a notification could not raise a visible but unfocused window while the foreground lock was held. The minimize/restore cycle now runs as the first fallback for a visible window (with the lock held it is the only call the system accepts), and it waits until the window is really minimized before restoring, then retries the ordinary foreground API. Previously it ran only after a wasted `dsh://open` wait, restored before minimizing had taken effect, and never retried, so the helper always ended in `foreground-denied`.

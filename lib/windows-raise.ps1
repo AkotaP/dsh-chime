@@ -3,12 +3,36 @@ $ProgressPreference = 'SilentlyContinue'
 $attempts = 0
 $protocolRequested = $false
 $restoreCycle = $false
+$restoreOutcome = 'none'
 $initialState = 'unknown'
+$helperVersion = 4
+$logPath = Join-Path $env:TEMP 'dsh-chime-raise.log'
+$foreground = ''
 $timer = [Diagnostics.Stopwatch]::StartNew()
+function Get-ForegroundInfo {
+  try {
+    $handle = [DshChimeRaise]::GetForegroundWindow()
+    if ($handle -eq [IntPtr]::Zero) { return 'none' }
+    $owner = [uint32]0
+    [void][DshChimeRaise]::GetWindowThreadProcessId($handle, [ref]$owner)
+    try { return [Diagnostics.Process]::GetProcessById([int]$owner).ProcessName } catch { return ('pid-' + $owner) }
+  } catch { return '?' }
+}
 function Finish-Raise([bool]$activated, [string]$reason) {
+  # stdout 只放结构化结果（宿主会截断并解析）；日志额外带前台归属，便于事后定位。
   $result = [ordered]@{ activated = $activated; reason = $reason; attempts = $attempts; initialState = $initialState; protocolRequested = $protocolRequested; restoreCycle = $restoreCycle; elapsedMs = $timer.ElapsedMilliseconds }
   $json = $result | ConvertTo-Json -Compress
-  try { Add-Content -Path (Join-Path $env:TEMP 'dsh-chime-raise.log') -Value ((Get-Date -Format o) + ' ' + $json) } catch {}
+  try {
+    $logged = [ordered]@{}
+    foreach ($key in $result.Keys) { $logged[$key] = $result[$key] }
+    $logged.helper = $helperVersion
+    if ($restoreOutcome -ne 'none') { $logged.restoreOutcome = $restoreOutcome }
+    if (-not $activated) { $logged.foreground = Get-ForegroundInfo }
+    Add-Content -Path $logPath -Value ((Get-Date -Format o) + ' ' + ($logged | ConvertTo-Json -Compress)) -Encoding UTF8
+    # 诊断日志只保留最近 100 条：临时目录里的文件不该无限长大。
+    $lines = @(Get-Content -Path $logPath -Encoding UTF8)
+    if ($lines.Count -gt 100) { Set-Content -Path $logPath -Value $lines[($lines.Count - 100)..($lines.Count - 1)] -Encoding UTF8 }
+  } catch {}
   Write-Output $json
 }
 try {
@@ -72,26 +96,79 @@ $windows = @([DshChimeRaise]::Find([uint32]$desktopPid))
 if ($windows.Count -eq 0) { Finish-Raise $false 'not-found'; return }
 if ($windows.Count -ne 1) { Finish-Raise $false 'ambiguous'; return }
 $target = $windows[0]
+$ownerPid = [uint32]$desktopPid
 $initialState = if (-not [DshChimeRaise]::IsWindowVisible($target)) { 'hidden' } elseif ([DshChimeRaise]::IsIconic($target)) { 'minimized' } else { 'normal' }
 if ($initialState -eq 'normal' -and [DshChimeRaise]::GetForegroundWindow() -eq $target) { Finish-Raise $true 'already-foreground'; return }
 $lastInput = [DshChimeRaise]::LastInput()
 $originalForeground = [DshChimeRaise]::GetForegroundWindow()
-if ($initialState -eq 'minimized') {
-  [void][DshChimeRaise]::PostMessage($target, 0x0112, [IntPtr]0xF120, [IntPtr]::Zero)
+function Test-Activated {
+  return ([DshChimeRaise]::GetForegroundWindow() -eq $target -and [DshChimeRaise]::IsWindowVisible($target) -and -not [DshChimeRaise]::IsIconic($target))
 }
-# Try the ordinary foreground API once. Hidden windows must be shown by Electron, never Win32.
-if ($initialState -ne 'hidden') {
-  $attempts++
+function Test-Interrupted {
+  if ($lastInput -eq 0) { return $false }
+  if ([DshChimeRaise]::LastInput() -eq $lastInput) { return $false }
+  $now = [DshChimeRaise]::GetForegroundWindow()
+  return ($now -ne $originalForeground -and $now -ne $target)
+}
+# 普通前台 API：在允许前台切换的机器上一步到位，失败只说明前台锁在拦我们。
+function Invoke-ForegroundApi {
+  $script:attempts++
   [void][DshChimeRaise]::SetForegroundWindow($target)
-  Start-Sleep -Milliseconds 80
-  if ([DshChimeRaise]::GetForegroundWindow() -eq $target -and -not [DshChimeRaise]::IsIconic($target)) { Finish-Raise $true 'activated'; return }
+  for ($i = 0; $i -lt 4; $i++) {
+    if (Test-Activated) { return $true }
+    Start-Sleep -Milliseconds 50
+  }
+  return $false
 }
-if ($lastInput -ne 0 -and [DshChimeRaise]::LastInput() -ne $lastInput -and [DshChimeRaise]::GetForegroundWindow() -ne $originalForeground -and [DshChimeRaise]::GetForegroundWindow() -ne $target) { Finish-Raise $false 'interrupted'; return }
-# Route through Desktop's single-instance handler: restore/show/focus keeps Electron state in sync.
+# 有别的应用持有前台锁时，只有「真最小化再恢复」能让窗口重新拿到前台：
+# 恢复是一条系统命令，由窗口自己执行，不受 SetForegroundWindow 的调用者限制。
+function Invoke-RestoreCycle {
+  $script:restoreCycle = $true
+  [void][DshChimeRaise]::PostMessage($target, 0x0112, [IntPtr]0xF020, [IntPtr]::Zero)
+  $minimized = $false
+  $until = $timer.ElapsedMilliseconds + 1200
+  while ($timer.ElapsedMilliseconds -lt $until) {
+    if ([DshChimeRaise]::IsIconic($target)) { $minimized = $true; break }
+    Start-Sleep -Milliseconds 30
+  }
+  $script:restoreOutcome = if ($minimized) { 'minimized' } else { 'minimize-timeout' }
+  try {
+    [void][DshChimeRaise]::PostMessage($target, 0x0112, [IntPtr]0xF120, [IntPtr]::Zero)
+    Start-Sleep -Milliseconds 60
+    # 恢复已经把它带到前台时这次调用是空操作；恢复慢一拍时它就是最后一击。
+    $script:attempts++
+    [void][DshChimeRaise]::SetForegroundWindow($target)
+    $until = $timer.ElapsedMilliseconds + 1500
+    while ($timer.ElapsedMilliseconds -lt $until) {
+      if (Test-Activated) { return $true }
+      if (Test-Interrupted) { return $false }
+      Start-Sleep -Milliseconds 50
+    }
+    return $false
+  } finally {
+    # 绝不把窗口丢在最小化：无论上面怎么退出，都再请求一次恢复。
+    if ([DshChimeRaise]::IsIconic($target)) { [void][DshChimeRaise]::PostMessage($target, 0x0112, [IntPtr]0xF120, [IntPtr]::Zero) }
+  }
+}
+# 1) 可见窗口先试普通前台 API（最小化窗口先 SC_RESTORE）。
+if ($initialState -ne 'hidden') {
+  if ($initialState -eq 'minimized') {
+    [void][DshChimeRaise]::PostMessage($target, 0x0112, [IntPtr]0xF120, [IntPtr]::Zero)
+    Start-Sleep -Milliseconds 60
+  }
+  if (Invoke-ForegroundApi) { Finish-Raise $true 'activated'; return }
+}
+if (Test-Interrupted) { Finish-Raise $false 'interrupted'; return }
+# 2) 正常可见却被前台锁挡住：最小化-恢复是唯一有效手段，不再排在协议请求后面空等。
+if ($initialState -eq 'normal' -and [DshChimeRaise]::Owned($target, $ownerPid) -and [DshChimeRaise]::IsWindowVisible($target)) {
+  if (Invoke-RestoreCycle) { Finish-Raise $true 'activated'; return }
+  if (Test-Interrupted) { Finish-Raise $false 'interrupted'; return }
+}
+# 3) 兜底：走 Desktop 的单实例处理器恢复/显示/聚焦（隐藏窗口必须走这条）。
 # The Host runs as Node inside Electron. Inheriting these variables turns a second Desktop launch
 # into a Node CLI (and dsh://open becomes a nonexistent script), not a single-instance request.
 $start = New-Object Diagnostics.ProcessStartInfo
-$start.FileName = [DshChimeRaise]::ExecutablePath([uint32]$desktopPid)
+$start.FileName = [DshChimeRaise]::ExecutablePath($ownerPid)
 $start.Arguments = 'dsh://open'
 $start.UseShellExecute = $false
 $start.CreateNoWindow = $true
@@ -104,38 +181,25 @@ try {
   [Console]::Error.WriteLine($_.Exception.Message)
   Finish-Raise $false 'protocol-error'; return
 }
-$deadline = $timer.ElapsedMilliseconds + 2500
-for ($i = 0; $i -lt 20 -and $timer.ElapsedMilliseconds -lt $deadline; $i++) {
-  if (-not [DshChimeRaise]::Owned($target, [uint32]$desktopPid)) { Finish-Raise $false 'not-found'; return }
-  if ([DshChimeRaise]::GetForegroundWindow() -eq $target -and [DshChimeRaise]::IsWindowVisible($target) -and -not [DshChimeRaise]::IsIconic($target)) { Finish-Raise $true 'activated'; return }
+# 隐藏窗口要靠 Desktop 先 show 出来，给它更长的等待和更靠后的重试点；可见窗口按原节奏。
+$waitMs = 1600
+$retryAt = @(2, 5, 8)
+if ($initialState -eq 'hidden') { $waitMs = 2500; $retryAt = @(4, 8, 12) }
+$deadline = $timer.ElapsedMilliseconds + $waitMs
+for ($i = 0; $i -lt 32 -and $timer.ElapsedMilliseconds -lt $deadline; $i++) {
+  if (-not [DshChimeRaise]::Owned($target, $ownerPid)) { Finish-Raise $false 'not-found'; return }
+  if (Test-Activated) { Finish-Raise $true 'activated'; return }
   # Do not steal focus later if a new input event has superseded this notification click.
-  if ($lastInput -ne 0 -and [DshChimeRaise]::LastInput() -ne $lastInput -and [DshChimeRaise]::GetForegroundWindow() -ne $originalForeground -and [DshChimeRaise]::GetForegroundWindow() -ne $target) { Finish-Raise $false 'interrupted'; return }
+  if (Test-Interrupted) { Finish-Raise $false 'interrupted'; return }
   # Bounded retries only after Electron has made the window visible; no Alt injection/input attachment.
-  if ($i -in @(3, 8, 13) -and [DshChimeRaise]::IsWindowVisible($target) -and -not [DshChimeRaise]::IsIconic($target)) {
-    $attempts++
+  if ($i -in $retryAt -and [DshChimeRaise]::IsWindowVisible($target) -and -not [DshChimeRaise]::IsIconic($target)) {
+    $script:attempts++
     [void][DshChimeRaise]::SetForegroundWindow($target)
   }
-  Start-Sleep -Milliseconds 100
-  if ($initialState -eq 'normal' -and $i -ge 7) { break }
+  Start-Sleep -Milliseconds 80
 }
-# A single minimize/restore cycle is the last resort for a visible, non-minimized window.
-# These system commands keep Electron informed and preserve the prior normal/maximized state.
-if ($initialState -eq 'normal' -and [DshChimeRaise]::Owned($target, [uint32]$desktopPid) -and [DshChimeRaise]::IsWindowVisible($target)) {
-  if ($lastInput -ne 0 -and [DshChimeRaise]::LastInput() -ne $lastInput -and [DshChimeRaise]::GetForegroundWindow() -ne $originalForeground -and [DshChimeRaise]::GetForegroundWindow() -ne $target) { Finish-Raise $false 'interrupted'; return }
-  $restoreCycle = $true
-  [void][DshChimeRaise]::PostMessage($target, 0x0112, [IntPtr]0xF020, [IntPtr]::Zero)
-  try {
-    for ($j = 0; $j -lt 5 -and -not [DshChimeRaise]::IsIconic($target); $j++) { Start-Sleep -Milliseconds 30 }
-  } finally {
-    # Always restore, including when waiting is interrupted; never leave the window minimized.
-    [void][DshChimeRaise]::PostMessage($target, 0x0112, [IntPtr]0xF120, [IntPtr]::Zero)
-  }
-  for ($j = 0; $j -lt 8; $j++) {
-    if ([DshChimeRaise]::GetForegroundWindow() -eq $target -and -not [DshChimeRaise]::IsIconic($target)) { Finish-Raise $true 'activated'; return }
-    if ($lastInput -ne 0 -and [DshChimeRaise]::LastInput() -ne $lastInput -and [DshChimeRaise]::GetForegroundWindow() -ne $originalForeground -and [DshChimeRaise]::GetForegroundWindow() -ne $target) { Finish-Raise $false 'interrupted'; return }
-    Start-Sleep -Milliseconds 60
-  }
-}
+# 隐藏窗口显示出来之后只靠上面的普通前台 API 重试：最小化-恢复会把已经打开并置顶的
+# 窗口压到最底层、看起来像失焦，所以这一档绝不做最小化。
 $reason = if (-not [DshChimeRaise]::IsWindowVisible($target)) { 'hidden' } elseif ([DshChimeRaise]::IsIconic($target)) { 'restore-pending' } else { 'foreground-denied' }
 Finish-Raise $false $reason
 } catch {
