@@ -6,6 +6,19 @@ No version has been released yet, so the entries below carry no release dates, a
 
 ## [Unreleased]
 
+### Fixed
+
+- Windows 前台锁生效时（焦点还在别的应用）点击通知拉不起窗口：最小化-恢复现在是正常可见窗口的第一步降级，
+  而且先确认窗口真的最小化了才恢复，恢复后还会补一次普通前台 API。此前这一步排在 `dsh://open` 空等
+  之后，恢复前不等最小化生效，恢复后也不再重试，实测必然以 `foreground-denied` 收场。
+- 关闭到托盘（隐藏）的窗口被唤醒后，会在已经打开并置顶之后再被最小化-恢复一次，窗口沉到最底层、看起来
+  像失焦。隐藏档现在只重试普通前台 API，不做任何最小化-恢复。
+
+### Changed
+
+- 唤起诊断日志新增 `restoreOutcome`（是否真的最小化）与失败时的 `foreground`（挡住前台的进程名）；
+  结构化结果里的前台 API 尝试上限从 4 提到 6。
+
 ## [0.7.0-playground.1.0] — not released
 ### Fixed
 

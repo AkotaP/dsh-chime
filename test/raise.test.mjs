@@ -413,7 +413,7 @@ test('Windows 透传恢复降级诊断并拒绝不一致的成功结果', async 
   for (const [result, expected] of [
     [{ ...activatedResult, restoreCycle: true }, 'activated'],
     [{ ...activatedResult, restoreCycle: 'yes' }, 'invalid-result'],
-    [{ ...activatedResult, attempts: 5 }, 'invalid-result'],
+    [{ ...activatedResult, attempts: 7 }, 'invalid-result'],
     [{ ...activatedResult, reason: 'foreground-denied' }, 'invalid-result'],
     [{ ...activatedResult, activated: false, reason: 'helper-error', initialState: 'unknown' }, 'helper-error'],
     [{ ...activatedResult, activated: false, reason: 'not-found', initialState: 'unknown' }, 'not-found'],

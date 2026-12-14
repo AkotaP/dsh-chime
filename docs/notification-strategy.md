@@ -163,7 +163,7 @@ P0 之后，chime 在通知策略上就同时具备 Codex 的焦点感知**和**
 3. ⚠️ **通知权限**：Electron 里 `Notification.permission` 是 `granted`；DSH 主进程对某些 session 设了"一律拒绝"的权限处理器，但不拦这条路径（2026-10-17 实测：手动 `new Notification` 与插件调用都能弹）。
 4. ⚠️ **`document.hasFocus()` 在 DevTools 打开时为 false** —— 测策略时记得先关掉或心里有数。
 5. ⚠️ **通知必须 `silent: true`**：声音归音效通道，否则同一事件会"双响"。
-6. ⚠️ **渲染进程的通知点击不会激活宿主窗口**：Electron 里 `onclick` 能跑，但 `window.focus()` 只改页面焦点；最小化或被遮挡时窗口不会回到前台。DSH 桌面壳的 `focusPrimaryWindow()` 只挂在托盘、`dsh://open`、`second-instance`、`activate` 上，preload 也没暴露窗口控制 IPC。**`dsh://open` 也不行**：Windows 实测第二实例退出码 1、窗口不恢复，且裸 `SetForegroundWindow` 被前台锁拒绝。实验性缓解（0.6.0，`notify.raiseWindow`，默认关）：host 半在 Windows 上用 Win32 脚本操作窗口（`PostMessage` SC_RESTORE 恢复最小化、`SwitchToThisWindow` 前置；macOS / Linux 走 `dsh://open`）。⚠️ **隐藏（关闭到托盘）的窗口必须跳过**——Electron 的 hidden 状态只在主进程，外部 Win32 硬拉会让窗口「看得见但点不动」（实测整窗卡死）；这一档只能从托盘打开，或等外壳 IPC。代价是每次点击起一个短命 PowerShell；**正路仍是给外壳加一条 raise IPC**。
+6. ⚠️ **渲染进程的通知点击不会激活宿主窗口**：Electron 里 `onclick` 能跑，但 `window.focus()` 只改页面焦点；最小化或被遮挡时窗口不会回到前台。DSH 桌面壳的 `focusPrimaryWindow()` 只挂在托盘、`dsh://open`、`second-instance`、`activate` 上，preload 也没暴露窗口控制 IPC。**`dsh://open` 也不行**：Windows 实测第二实例退出码 1、窗口不恢复，且裸 `SetForegroundWindow` 被前台锁拒绝。实验性缓解（0.6.0，`notify.raiseWindow`，默认关）：host 半在 Windows 上用 Win32 脚本操作窗口（`PostMessage` SC_RESTORE 恢复最小化、`SwitchToThisWindow` 前置；macOS / Linux 走 `dsh://open`）。⚠️ **隐藏（关闭到托盘）的窗口必须跳过**——Electron 的 hidden 状态只在主进程，外部 Win32 硬拉会让窗口「看得见但点不动」（实测整窗卡死）；这一档只能从托盘打开，或等外壳 IPC。代价是每次点击起一个短命 PowerShell；**正路仍是给外壳加一条 raise IPC**。（2026-12-14 复核：有外来输入在前台时，`SetForegroundWindow`、`AttachThreadInput` 附加前台线程、`SwitchToThisWindow`、单独 `SC_RESTORE` 全部被拒，只有「真最小化 → `SC_RESTORE`」能把窗口带回前台；脚本现在先试普通前台 API，失败就立刻走这一步。）
 
 ---
 

@@ -77,7 +77,7 @@ export const zh = {
   // —— 实验性：点击通知把桌面窗口带到前台（CONTRACT §4.7）——
   notifyRaiseWindow: '点击通知时把窗口带到前台',
   notifyRaiseWindowHint:
-    '实验性功能，默认关闭。Windows 会恢复最小化窗口，并通过桌面外壳显示关闭到托盘的窗口，再校验实际前台状态。普通后台仍无法激活时，会短暂最小化后恢复一次，可能闪动；系统仍可能拒绝激活。macOS / Linux 走 dsh://open。并发点击共享一个短命辅助进程。仅 Desktop 安装有效，Web 版会忽略。',
+    '实验性功能，默认关闭。Windows 先试普通前台 API，拿不到前台就短暂最小化再恢复一次（可能闪动），关闭到托盘的窗口由桌面外壳显示，显示后只用普通前台 API 重试、绝不会再最小化（免得刚打开的窗口沉到底层），最后校验实际前台状态；系统仍可能拒绝激活。macOS / Linux 走 dsh://open。并发点击共享一个短命辅助进程。仅 Desktop 安装有效，Web 版会忽略。',
   experimentalTag: '实验性',
   notify_kind_approval_title: 'DSH · 等待授权',
   notify_kind_approval_body: '有工具调用在等你的批准。',
@@ -186,7 +186,7 @@ export const en = {
   notifyTestDisposed: 'Not sent: the plugin has been disposed.',
   notifyRaiseWindow: 'Bring the window to the front on click',
   notifyRaiseWindowHint:
-    'Experimental, off by default. Windows restores minimized windows and asks the desktop shell to show tray-hidden windows, then verifies foreground activation. If a visible background window still cannot be activated, one brief minimize/restore cycle may cause flicker; the OS can still deny activation. macOS and Linux use dsh://open. Concurrent clicks share a short-lived helper process. Desktop installs only — the browser ignores it.',
+    'Experimental, off by default. Windows tries the ordinary foreground API first, and when a visible window cannot be granted the foreground it runs one brief minimize/restore cycle (which may flicker). Tray-hidden windows are shown by the desktop shell and afterwards only get ordinary foreground retries, never a minimize/restore cycle that would push an already opened window to the bottom; the actual foreground window is verified afterwards. The OS can still deny activation. macOS and Linux use dsh://open. Concurrent clicks share a short-lived helper process. Desktop installs only — the browser ignores it.',
   experimentalTag: 'Experimental',
   notify_kind_approval_title: 'DSH · Approval needed',
   notify_kind_approval_body: 'A tool call is waiting for your approval.',
